@@ -3,9 +3,17 @@
 DOMAIN = "porscheconnect"
 DEFAULT_SCAN_INTERVAL = 1920
 
+CONF_CAPTCHA_CODE = "captcha_code"
+CONF_CODE_VERIFIER = "code_verifier"
+CONF_OAUTH_STATE = "state"
+
+TRANSIENT_AUTH_FIELDS = frozenset(
+    {CONF_CAPTCHA_CODE, CONF_CODE_VERIFIER, CONF_OAUTH_STATE},
+)
+
 NAME = "porscheconnect"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "0.1.0"
+VERSION = "0.1.11"
 ISSUE_URL = "https://github.com/cjne/ha-porscheconnect/issues"
 
 PLATFORMS = [
@@ -17,6 +25,7 @@ PLATFORMS = [
     "button",
     "lock",
     "image",
+    "climate",
 ]
 
 STARTUP_MESSAGE = f"""

@@ -2,7 +2,9 @@
     "config": {
         "abort": {
             "already_configured": "Device is already configured",
-            "reauth_successful": "Re-authentication was successful"
+            "reauth_successful": "Re-authentication was successful",
+            "reconfigure_successful": "Reconfiguration was successful",
+            "unique_id_mismatch": "The email address does not match the configured Porsche Connect account"
         },
         "error": {
             "cannot_connect": "Failed to connect",
@@ -26,6 +28,9 @@
         }
     },
     "entity": {
+        "climate": {
+            "climatisation": {"name": "Climatisation"}
+        },
         "button": {
             "flash_indicators": {"name": "Flash indicators"},
             "honk_and_flash_indicators": {"name": "Honk and flash indicators"},
@@ -56,6 +61,16 @@
             "top_view": {"name": "View from above"}
         },
         "sensor": {
+            "last_updated": {"name": "Last updated"},
+            "vin": { "name": "VIN" },
+            "model_year": { "name": "Model year" },
+            "main_service_range": { "name": "Next service in" },
+            "main_service_time": { "name": "Next service in (days)" },
+            "oil_service_range": { "name": "Next oil change in" },
+            "oil_service_time": { "name": "Next oil change in (days)" },
+            "intermediate_service_range": { "name": "Intermediate service in" },
+            "intermediate_service_time": { "name": "Intermediate service in (days)" },
+            "oil_level": { "name": "Oil level" },
             "charging_power": {
                 "name": "Charging power"
             },
@@ -107,6 +122,7 @@
                     "charging": "Charging",
                     "charging_completed": "Charging completed",
                     "charging_error": "Charging error",
+					"charging_stopped": "Charging stopped",
                     "initialising": "Initialising charging",
                     "instant_charging": "Instant charging",
                     "not_charging": "Not charging",
@@ -124,7 +140,6 @@
             }
         },
         "switch": {
-            "climatise": {"name": "Remote climatisation"},
             "direct_charging": {"name": "Direct charging"}
         }
     },
@@ -161,4 +176,3 @@
         }
     }
 }
-

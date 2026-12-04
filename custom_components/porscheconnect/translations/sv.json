@@ -2,7 +2,9 @@
      "config": {
         "abort": {
             "already_configured": "Enheten är redan konfigurerad",
-            "reauth_successful": "Återautentiseringen lyckades"
+            "reauth_successful": "Återautentiseringen lyckades",
+            "reconfigure_successful": "Omkonfigureringen lyckades",
+            "unique_id_mismatch": "E-postadressen matchar inte det konfigurerade Porsche Connect-kontot"
         },
         "error": {
             "cannot_connect": "Anslutningsfel",
@@ -26,6 +28,9 @@
 		}
 	},
     "entity": {
+        "climate": {
+            "climatisation": {"name": "Klimatisering"}
+        },
         "binary_sensor": {
             "parking_brake": {
                 "name": "Parkeringsbroms",
@@ -116,6 +121,7 @@
                     "charging": "Laddar",
                     "charging_completed": "Laddning klar",
                     "charging_error": "Laddfel",
+                    "charging_stopped": "Laddning stoppad",
                     "initialising": "Initierar laddning",
                     "instant_charging": "Direktladdar",
                     "not_charging": "Laddar ej",
@@ -133,7 +139,6 @@
             }
         },
         "switch": {
-            "climatise": {"name": "Fjärrklimatisering"},
             "direct_charging": {"name": "Direktladdning"}
         }
     },

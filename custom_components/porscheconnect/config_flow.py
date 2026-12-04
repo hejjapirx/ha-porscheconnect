@@ -8,7 +8,8 @@ import logging
 import voluptuous as vol
 from homeassistant import exceptions
 from homeassistant.config_entries import (
-    CONN_CLASS_CLOUD_POLL,
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
     ConfigFlow,
     ConfigFlowResult,
 )
@@ -21,7 +22,13 @@ from pyporscheconnectapi.exceptions import (
     PorscheWrongCredentialsError,
 )
 
-from .const import DOMAIN
+from .const import (
+    CONF_CAPTCHA_CODE,
+    CONF_CODE_VERIFIER,
+    CONF_OAUTH_STATE,
+    DOMAIN,
+    TRANSIENT_AUTH_FIELDS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,8 +46,9 @@ async def validate_input(data):
         conn = Connection(
             email=data[CONF_EMAIL],
             password=data[CONF_PASSWORD],
-            captcha_code=data.get("captcha_code"),
-            state=data.get("state"),
+            captcha_code=data.get(CONF_CAPTCHA_CODE),
+            state=data.get(CONF_OAUTH_STATE),
+            code_verifier=data.get(CONF_CODE_VERIFIER),
             token=token,
         )
     except PorscheExceptionError as exc:
@@ -55,13 +63,14 @@ async def validate_input(data):
             "email": data[CONF_EMAIL],
             "password": data[CONF_PASSWORD],
             "captcha": exc.captcha,
-            "state": exc.state,
+            CONF_OAUTH_STATE: exc.state,
+            CONF_CODE_VERIFIER: exc.code_verifier,
         }
     except PorscheWrongCredentialsError as exc:
         _LOGGER.info("Wrong credentials.")
         raise InvalidAuth from exc
     except PorscheExceptionError as exc:
-        _LOGGER.info("Authentication flow error: %s", exc)
+        _LOGGER.info("Authentication flow error: %s", exc.message)
         raise InvalidAuth from exc
     except Exception as exc:
         _LOGGER.info("Login failed: %s", exc)
@@ -73,13 +82,56 @@ async def validate_input(data):
 class ConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Porsche Connect."""
 
-    VERSION = 1
-    CONNECTION_CLASS = CONN_CLASS_CLOUD_POLL
+    VERSION = 2
 
     email = None
     password = None
     captcha = None
     state = None
+    code_verifier = None
+
+    @callback
+    def _get_entry_for_current_flow(self):
+        """Return the existing entry for reauth/reconfigure flows."""
+        if self.source == SOURCE_REAUTH:
+            return self._get_reauth_entry()
+        if self.source == SOURCE_RECONFIGURE:
+            return self._get_reconfigure_entry()
+        return None
+
+    @callback
+    def _get_expected_unique_id(self) -> str | None:
+        """Return the account identifier for the current flow.
+
+        Older entries may not have a unique_id yet, so fall back to the stored email.
+        """
+        if entry := self._get_entry_for_current_flow():
+            return entry.unique_id or entry.data.get(CONF_EMAIL)
+        return self.unique_id
+
+    @callback
+    def _abort_if_account_mismatch(self) -> None:
+        """Abort if reauth/reconfigure targets a different account."""
+        expected_unique_id = self._get_expected_unique_id()
+        if expected_unique_id is None or self.unique_id == expected_unique_id:
+            return
+        self._abort_if_unique_id_mismatch()
+
+    @callback
+    def _get_entry_data(self, email: str, password: str, access_token) -> dict:
+        """Build persistent config entry data without transient auth fields."""
+        entry = self._get_entry_for_current_flow()
+        entry_data = dict(entry.data) if entry else {}
+        for field in TRANSIENT_AUTH_FIELDS:
+            entry_data.pop(field, None)
+        entry_data.update(
+            {
+                CONF_EMAIL: email,
+                CONF_PASSWORD: password,
+                CONF_ACCESS_TOKEN: access_token,
+            },
+        )
+        return entry_data
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step."""
@@ -102,11 +154,30 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.password = info.get("password")
                 self.captcha = info.get("captcha")
                 self.state = info.get("state")
+                self.code_verifier = info.get("code_verifier")
                 return self._async_form_captcha()
-            entry_data = {
-                **user_input,
-                CONF_ACCESS_TOKEN: info.get(CONF_ACCESS_TOKEN),
-            }
+            entry_data = self._get_entry_data(
+                user_input[CONF_EMAIL],
+                user_input[CONF_PASSWORD],
+                info.get(CONF_ACCESS_TOKEN),
+            )
+
+            if self.source == SOURCE_REAUTH:
+                self._abort_if_account_mismatch()
+                return self.async_update_reload_and_abort(
+                    self._get_reauth_entry(),
+                    unique_id=self.unique_id,
+                    data=entry_data,
+                )
+
+            if self.source == SOURCE_RECONFIGURE:
+                self._abort_if_account_mismatch()
+                return self.async_update_reload_and_abort(
+                    self._get_reconfigure_entry(),
+                    unique_id=self.unique_id,
+                    data=entry_data,
+                )
+
             return self.async_create_entry(
                 title=info["title"],
                 data=entry_data,
@@ -126,17 +197,30 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._reauth_entry = self.hass.config_entries.async_get_entry(
             self.context["entry_id"],
         )
+        await self.async_set_unique_id(
+            self._get_expected_unique_id(),
+            raise_on_progress=False,
+        )
         return await self.async_step_user()
 
     async def async_step_reconfigure(self, user_input=None) -> ConfigFlowResult:
         """Handle a reconfiguration flow initialized by the user."""
         self._existing_entry_data = dict(self._get_reconfigure_entry().data)
+        await self.async_set_unique_id(
+            self._get_expected_unique_id(),
+            raise_on_progress=False,
+        )
         return await self.async_step_change_password()
 
     async def async_step_change_password(self, user_input=None) -> ConfigFlowResult:
         """Show the change password step."""
         if user_input is not None:
-            return await self.async_step_user(self._existing_entry_data | user_input)
+            return await self.async_step_user(
+                {
+                    CONF_EMAIL: self._existing_entry_data[CONF_EMAIL],
+                    CONF_PASSWORD: user_input[CONF_PASSWORD],
+                },
+            )
 
         return self.async_show_form(
             step_id="change_password",
@@ -153,25 +237,67 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         """Captcha verification step."""
         if user_input is not None:
             user_input = {
-                "email": self.email,
-                "password": self.password,
-                "captcha_code": user_input["captcha_code"],
-                "state": self.state,
+                CONF_EMAIL: self.email,
+                CONF_PASSWORD: self.password,
+                CONF_CAPTCHA_CODE: user_input[CONF_CAPTCHA_CODE],
+                CONF_OAUTH_STATE: self.state,
+                CONF_CODE_VERIFIER: self.code_verifier,
             }
+            errors = {}
             try:
                 info = await validate_input(user_input)
-                entry_data = {
-                    **user_input,
-                    CONF_ACCESS_TOKEN: info.get(CONF_ACCESS_TOKEN),
-                }
+
+                # Handle case where another captcha is required
+                if info.get("captcha") and info.get("state"):
+                    self.captcha = info.get("captcha")
+                    self.state = info.get("state")
+                    self.code_verifier = info.get("code_verifier")
+                    return self._async_form_captcha()
+
+                entry_data = self._get_entry_data(
+                    user_input[CONF_EMAIL],
+                    user_input[CONF_PASSWORD],
+                    info.get(CONF_ACCESS_TOKEN),
+                )
+
+                if self.source == SOURCE_REAUTH:
+                    self._abort_if_account_mismatch()
+                    return self.async_update_reload_and_abort(
+                        self._get_reauth_entry(),
+                        unique_id=self.unique_id,
+                        data=entry_data,
+                    )
+
+                if self.source == SOURCE_RECONFIGURE:
+                    self._abort_if_account_mismatch()
+                    return self.async_update_reload_and_abort(
+                        self._get_reconfigure_entry(),
+                        unique_id=self.unique_id,
+                        data=entry_data,
+                    )
+
                 return self.async_create_entry(
                     title=info["title"],
                     data=entry_data,
                 )
 
-            except Exception as exc:
-                _LOGGER.info("Login failed: %s", exc)
-                raise InvalidAuth from exc
+            except InvalidAuth:
+                errors["base"] = "invalid_auth"
+                return self.async_show_form(
+                    step_id="captcha",
+                    data_schema=vol.Schema(
+                        {
+                            vol.Required(
+                                CONF_CAPTCHA_CODE,
+                                default=vol.UNDEFINED,
+                            ): str,
+                        },
+                    ),
+                    errors=errors,
+                    description_placeholders={
+                        "captcha_img": '<img src="' + self.captcha + '" />',
+                    },
+                )
 
         return self._async_form_captcha()
 
@@ -195,7 +321,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="captcha",
             data_schema=vol.Schema(
                 {
-                    vol.Required("captcha_code", default=vol.UNDEFINED): str,
+                    vol.Required(CONF_CAPTCHA_CODE, default=vol.UNDEFINED): str,
                 },
             ),
             description_placeholders={

@@ -1,12 +1,12 @@
 """The Porsche Connect integration."""
 
+import asyncio
 import copy
 import logging
 import operator
 from datetime import timedelta
 from functools import reduce
 
-import async_timeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant, callback
@@ -23,7 +23,7 @@ from pyporscheconnectapi.connection import Connection
 from pyporscheconnectapi.exceptions import PorscheExceptionError
 from pyporscheconnectapi.vehicle import PorscheVehicle
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, PLATFORMS
+from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, PLATFORMS, TRANSIENT_AUTH_FIELDS
 
 _LOGGER = logging.getLogger(__name__)
 SCAN_INTERVAL = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
@@ -57,6 +57,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+) -> bool:
+    """Remove obsolete authentication challenge data from config entries."""
+    if config_entry.version == 1:
+        data = {
+            key: value
+            for key, value in config_entry.data.items()
+            if key not in TRANSIENT_AUTH_FIELDS
+        }
+        hass.config_entries.async_update_entry(config_entry, data=data, version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     """Set up this integration using UI."""
     if hass.data.get(DOMAIN) is None:
@@ -69,6 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         async_client=async_client,
         token=entry.data.get(CONF_ACCESS_TOKEN, None),
     )
+
+    connection.headers["Accept-Encoding"] = "gzip, deflate"
 
     controller = PorscheConnectAccount(
         connection=connection,
@@ -133,7 +150,7 @@ class PorscheConnectDataUpdateCoordinator(DataUpdateCoordinator):
                     await vehicle.get_picture_locations()
 
             else:
-                async with async_timeout.timeout(30):
+                async with asyncio.timeout(30):
                     for vehicle in self.vehicles:
                         await vehicle.get_stored_overview()
 

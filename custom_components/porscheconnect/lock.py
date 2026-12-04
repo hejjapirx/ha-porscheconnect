@@ -48,10 +48,17 @@ class PorscheLock(PorscheBaseEntity, LockEntity):
         """Initialize the lock."""
         super().__init__(coordinator, vehicle)
 
-        self._attr_unique_id = f'{vehicle.data["name"]}-lock'
+        self._attr_unique_id = f"{vehicle.data['name']}-lock"
         self.door_lock_state_available = vehicle.has_remote_services
 
-    async def async_lock(self) -> None:
+    @property
+    def code_format(self) -> str | None:
+        """Require the PIN for unlocking only, not for locking."""
+        if self.is_locked:
+            return r"^\d{4}$"
+        return None
+
+    async def async_lock(self, **kwargs: object) -> None:
         """Lock the vehicle."""
         try:
             await self.vehicle.remote_services.lock_vehicle()
@@ -67,7 +74,7 @@ class PorscheLock(PorscheBaseEntity, LockEntity):
         pin = kwargs.get("code")
 
         if pin is None:
-            lock_options = self.registry_entry.options.get(LOCK_DOMAIN)
+            lock_options = self.registry_entry.options.get(LOCK_DOMAIN) or {}
             pin = lock_options.get(CONF_DEFAULT_CODE)
 
         if pin:

@@ -1,5 +1,4 @@
-pre-commit==4.3.0
-ruff>=0.8
-homeassistant
-pyporscheconnectapi
-pytest
+-r requirements_test.txt
+ruff>=0.17.4
+pre-commit==4.7.0
+ruff>=0.17.4

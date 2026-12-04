@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
+    EntityCategory,
     UnitOfLength,
     UnitOfPower,
     UnitOfSpeed,
@@ -39,10 +40,19 @@ class PorscheSensorEntityDescription(SensorEntityDescription):
 
     measurement_node: str | None = None
     measurement_leaf: str | None = None
+    value_fn: Callable[[PorscheVehicle], object] | None = None
     is_available: Callable[[PorscheVehicle], bool] = lambda v: v.has_porsche_connect
 
 
 SENSOR_TYPES: list[PorscheSensorEntityDescription] = [
+    PorscheSensorEntityDescription(
+        key="last_updated",
+        translation_key="last_updated",
+        value_fn=lambda v: v.last_global_update,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:clock-outline",
+    ),
     PorscheSensorEntityDescription(
         key="charging_target",
         translation_key="charging_target",
@@ -78,7 +88,7 @@ SENSOR_TYPES: list[PorscheSensorEntityDescription] = [
         key="charging_finished",
         translation_key="charging_finished",
         measurement_node="CHARGING_SUMMARY",
-        measurement_leaf="targetDateTime",
+        measurement_leaf="targetDateTimeWithOffset",
         icon="mdi:clock-end",
         device_class=SensorDeviceClass.TIMESTAMP,
         is_available=lambda v: v.has_electric_drivetrain,
@@ -161,61 +171,109 @@ SENSOR_TYPES: list[PorscheSensorEntityDescription] = [
         suggested_display_precision=0,
         is_available=lambda v: v.has_ice_drivetrain,
     ),
+    # --- Identification ---
     PorscheSensorEntityDescription(
-        key="oil_level_current",
-        translation_key="oil_level_current",
-        measurement_node="OIL_LEVEL_CURRENT",
-        measurement_leaf="percent",
-        icon="mdi:oil-level",
-        native_unit_of_measurement=PERCENTAGE,
+        key="vin",
+        translation_key="vin",
+        value_fn=lambda v: v.vin,
+        icon="mdi:identifier",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    PorscheSensorEntityDescription(
+        key="model_year",
+        translation_key="model_year",
+        value_fn=lambda v: v.model_year,
+        icon="mdi:calendar",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    # --- Entretien principal ---
+    PorscheSensorEntityDescription(
+        key="main_service_range",
+        translation_key="main_service_range",
+        measurement_node="MAIN_SERVICE_RANGE",
+        measurement_leaf="kilometers",
+        icon="mdi:wrench-clock",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        is_available=lambda v: v.has_ice_drivetrain,
+        is_available=lambda v: "MAIN_SERVICE_RANGE" in v.data,
     ),
     PorscheSensorEntityDescription(
         key="main_service_time",
         translation_key="main_service_time",
         measurement_node="MAIN_SERVICE_TIME",
         measurement_leaf="days",
-        icon="mdi:car-wrench",
-        native_unit_of_measurement=UnitOfTime.DAYS,
+        icon="mdi:wrench-clock",
         device_class=SensorDeviceClass.DURATION,
-        is_available=lambda v: True,
-    ),
-    PorscheSensorEntityDescription(
-        key="main_service_range",
-        translation_key="main_service_range",
-        measurement_node="MAIN_SERVICE_RANGE",
-        measurement_leaf="kilometers",
-        icon="mdi:car-wrench",
-        native_unit_of_measurement=UnitOfLength.KILOMETERS,
-        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfTime.DAYS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        is_available=lambda v: True,
+        is_available=lambda v: "MAIN_SERVICE_TIME" in v.data,
+    ),
+    # --- Vidange ---
+    PorscheSensorEntityDescription(
+        key="oil_service_range",
+        translation_key="oil_service_range",
+        measurement_node="OIL_SERVICE_RANGE",
+        measurement_leaf="kilometers",
+        icon="mdi:oil",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        is_available=lambda v: "OIL_SERVICE_RANGE" in v.data,
     ),
     PorscheSensorEntityDescription(
         key="oil_service_time",
         translation_key="oil_service_time",
         measurement_node="OIL_SERVICE_TIME",
         measurement_leaf="days",
-        icon="mdi:car-wrench",
-        native_unit_of_measurement=UnitOfTime.DAYS,
+        icon="mdi:oil",
         device_class=SensorDeviceClass.DURATION,
-        is_available=lambda v: v.has_ice_drivetrain,
-    ),
-    PorscheSensorEntityDescription(
-        key="oil_service_range",
-        translation_key="oil_service_range",
-        measurement_node="OIL_SERVICE_RANGE",
-        measurement_leaf="kilometers",
-        icon="mdi:car-wrench",
-        native_unit_of_measurement=UnitOfLength.KILOMETERS,
-        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfTime.DAYS,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        is_available=lambda v: v.has_ice_drivetrain,
-    )
+        is_available=lambda v: "OIL_SERVICE_TIME" in v.data,
+    ),
+    # --- Entretien intermediaire ---
+    PorscheSensorEntityDescription(
+        key="intermediate_service_range",
+        translation_key="intermediate_service_range",
+        measurement_node="INTERMEDIATE_SERVICE_RANGE",
+        measurement_leaf="kilometers",
+        icon="mdi:wrench-outline",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        is_available=lambda v: "INTERMEDIATE_SERVICE_RANGE" in v.data,
+    ),
+    PorscheSensorEntityDescription(
+        key="intermediate_service_time",
+        translation_key="intermediate_service_time",
+        measurement_node="INTERMEDIATE_SERVICE_TIME",
+        measurement_leaf="days",
+        icon="mdi:wrench-outline",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        is_available=lambda v: "INTERMEDIATE_SERVICE_TIME" in v.data,
+    ),
+    PorscheSensorEntityDescription(
+        key="oil_level",
+        translation_key="oil_level",
+        measurement_node="OIL_LEVEL_CURRENT",
+        measurement_leaf="percent",
+        icon="mdi:oil-level",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        is_available=lambda v: "OIL_LEVEL_CURRENT" in v.data,
+    ),
 ]
 
 
@@ -259,13 +317,16 @@ class PorscheSensor(PorscheBaseEntity, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        state = self.coordinator.get_vechicle_data_leaf(
-            self.vehicle,
-            self.entity_description.measurement_node,
-            self.entity_description.measurement_leaf,
-        )
+        if self.entity_description.value_fn:
+            state = self.entity_description.value_fn(self.vehicle)
+        else:
+            state = self.coordinator.get_vechicle_data_leaf(
+                self.vehicle,
+                self.entity_description.measurement_node,
+                self.entity_description.measurement_leaf,
+            )
 
-        if type(state) is str:
+        if type(state) is str and self.entity_description.key != "vin":
             state = state.lower()
 
         _LOGGER.debug(
